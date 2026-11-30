@@ -12,6 +12,7 @@ struct CardDraft: Identifiable {
     var front = ""
     var back = ""
     var vocabType: VocabType?
+    var pronunciation = ""
     
     var trimmedFront: String {
         front.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -9,6 +9,7 @@ import SwiftUI
 
 struct PracticeSetupView: View {
     let cards: [Flashcard]
+    let primaryLangCode: String?
     @State private var backFirst = false
     @State private var shuffle = false
     @State private var typeTheWord = false
@@ -25,7 +26,8 @@ struct PracticeSetupView: View {
                     mode: .practice,
                     direction: backFirst ? .backFirst : .frontFirst,
                     shuffle: shuffle,
-                    typeTheWord: typeTheWord
+                    typeTheWord: typeTheWord,
+                    primaryLangCode: primaryLangCode
                 )
                 .navigationTitle("Practice")
                 .navigationBarTitleDisplayMode(.inline)
@@ -38,9 +40,12 @@ struct PracticeSetupView: View {
 
 #Preview {
     NavigationStack {
-            PracticeSetupView(cards: [
+        PracticeSetupView(
+            cards: [
                 Flashcard(front: "水", back: "shuǐ\nwater"),
                 Flashcard(front: "书", back: "shū\nbook")
-            ])
-        }
+            ],
+            primaryLangCode: "zh-Hans",
+        )
+    }
 }

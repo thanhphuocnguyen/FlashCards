@@ -11,11 +11,11 @@ struct StudyView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
+    
     @AppStorage("review.hardHours") private var hardHours = 24
     @AppStorage("review.goodMinDays") private var goodMinDays = 3
     @AppStorage("review.goodMaxDays") private var goodMaxDays = 90
-
+    
     @State private var queue: [Flashcard]
     @State private var currentIndex = 0
     @State private var isAnswerVisible = false
@@ -23,6 +23,7 @@ struct StudyView: View {
     @State private var retryCount = 0
     @State private var skippedCards = 0
     @State private var isTypedAnswerCorrected: Bool?
+    @State private var isFlipped = false
     
     enum Direction {
         case frontFirst
@@ -32,6 +33,8 @@ struct StudyView: View {
     let direction: Direction
     let shuffle: Bool
     let typeTheWord: Bool
+    let primaryLangCode: String?
+
     enum Mode {
         case review
         case practice
@@ -44,12 +47,14 @@ struct StudyView: View {
         mode: Mode = .review,
         direction: Direction = .frontFirst,
         shuffle: Bool = false,
-        typeTheWord: Bool = false
+        typeTheWord: Bool = false,
+        primaryLangCode: String? = nil
     ) {
         self.mode = mode
         self.direction = direction
         self.shuffle = shuffle
         self.typeTheWord = typeTheWord
+        self.primaryLangCode = primaryLangCode
         let now = Date.now
         var sessionCards: [Flashcard]
         
@@ -79,9 +84,9 @@ struct StudyView: View {
                 ProgressView(value: Double(currentIndex),
                              total: Double(queue.count),
                 )
-                    .padding(EdgeInsets(top: 0, leading: 40.0, bottom: 0, trailing: 40.0))
-                    .scaleEffect(x:1, y: 2, anchor: .center)
-
+                .padding(EdgeInsets(top: 0, leading: 40.0, bottom: 0, trailing: 40.0))
+                .scaleEffect(x:1, y: 2, anchor: .center)
+                
                 Text("Remaining: \(remainingAttempts)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -95,6 +100,7 @@ struct StudyView: View {
                 } else {
                     Button("Show answer") {
                         isAnswerVisible = true
+                        isFlipped.toggle()
                     }
                     .controlSize(.large)
                     .buttonStyle(.borderedProminent)
@@ -216,6 +222,7 @@ struct StudyView: View {
         }
         currentIndex += 1
         isAnswerVisible = false
+        isFlipped = false
     }
     
     private func goodInterval(for interval: Int?) -> Int {
@@ -238,14 +245,26 @@ struct StudyView: View {
         ZStack {
             FlashcardView(
                 typeTheWord: typeTheWord,
-                prompt: direction == .frontFirst && !typeTheWord ? card.front : card.back,
-                answer: direction == .frontFirst && !typeTheWord ? card.back : card.front,
-                angle: isAnswerVisible ? 180 : 0
+                front: card.front,
+                back: card.back,
+                pronunciation: card.pronunciation,
+                inReversed: direction == .backFirst,
+                primaryLangCode: primaryLangCode,
+                angle: isFlipped ? 180 : 0
             )
             .animation(
                 reduceMotion ? nil : .easeInOut(duration: 0.32),
-                value: isAnswerVisible
+                value: isFlipped
             )
+            .onTapGesture {
+                if !isAnswerVisible {
+                    return
+                }
+                withAnimation(.easeInOut(duration: 0.32)) {
+                    isFlipped.toggle()
+                }
+
+            }
             .id(currentIndex)
             .transition(
                 reduceMotion ? .identity : .asymmetric(
@@ -283,7 +302,7 @@ struct StudyView: View {
     cappedCard.intervalDays = 90
     
     
-    return StudyView(cards: [newCard, reviewedCard, cappedCard])
+    return StudyView(cards: [newCard, reviewedCard, cappedCard], primaryLangCode: "zh-Hans")
 }
 
 #Preview("Practice a scheduled card") {
@@ -293,14 +312,15 @@ struct StudyView: View {
     reviewedCard.nextReviewAt = now.addingTimeInterval(7_200)
     
     card.nextReviewAt = now.addingTimeInterval(3_600)
-    return StudyView(cards: [card,reviewedCard], mode: .practice)
+    return StudyView(cards: [card,reviewedCard], mode: .practice, primaryLangCode: "zh-Hans")
 }
 
 #Preview("Reverse practice") {
     StudyView(
         cards: [Flashcard(front: "水", back: "shuǐ\nwater")],
         mode: .practice,
-        direction: .backFirst
+        direction: .backFirst,
+        primaryLangCode: "zh-Hans"
     )
 }
 
@@ -309,15 +329,19 @@ struct StudyView: View {
         cards: [Flashcard(front: "Water", back: "water")],
         mode: .practice,
         direction: .backFirst,
-        typeTheWord: true
+        typeTheWord: true,
+        primaryLangCode: "zh-Hans"
     )
 }
 
 
 #Preview("Review with large text") {
-    StudyView(cards: [
-        Flashcard(front: "学", back: "xué\nto learn, to study")
-    ])
+    StudyView(
+        cards: [
+            Flashcard(front: "学", back: "xué\nto learn, to study")
+        ],
+        primaryLangCode: "zh-Hans"
+    )
     .environment(\.dynamicTypeSize, .accessibility3)
 }
 

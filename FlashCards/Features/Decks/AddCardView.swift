@@ -33,7 +33,8 @@ struct AddCardView: View {
         _drafts = State(initialValue: [CardDraft(
             front: card?.front ?? "",
             back: card?.back ?? "",
-            vocabType: card?.vocabType
+            vocabType: card?.vocabType,
+            pronunciation: card?.pronunciation ?? ""
         )])
         
     }
@@ -78,6 +79,15 @@ struct AddCardView: View {
                             PreferredKeyboardField(text: $draft.front, placeholder: "e.g. 水", langCode: primaryLangCode)
                                 .frame(minHeight: 44)
                                 .accessibilityLabel("Front")
+                        }
+                        .padding(.vertical, 4)
+                        
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Pronunciation")
+                                .font(.subheadline.weight(.semibold))
+
+                            TextField("Enter Pronunciation", text: $draft.pronunciation)
+                                .accessibilityLabel("Pronunciation")
                         }
                         .padding(.vertical, 4)
                         

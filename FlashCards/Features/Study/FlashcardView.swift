@@ -9,9 +9,16 @@ import SwiftUI
 
 struct FlashcardView: View, Animatable {
     @State private var wordTyped = ""
-    let typeTheWord: Bool
-    let prompt: String
-    let answer: String
+    @State private var focusedField = false
+    
+    @ScaledMetric(relativeTo: .body) private var typingFieldHeight: CGFloat = 44
+    
+    let typeTheWord: Bool?
+    let front: String
+    let back: String
+    let pronunciation: String?
+    let inReversed: Bool
+    let primaryLangCode: String?
     
     var angle: Double
     
@@ -20,21 +27,62 @@ struct FlashcardView: View, Animatable {
         set { angle = newValue }
     }
     
+    init(
+        typeTheWord: Bool? = nil,
+        front: String,
+        back: String,
+        pronunciation: String? = nil,
+        inReversed: Bool = false,
+        primaryLangCode: String? = nil,
+        angle: Double = 0
+    ) {
+        self.typeTheWord = typeTheWord
+        self.front = front
+        self.back = back
+        self.pronunciation = pronunciation
+        self.inReversed = inReversed
+        self.primaryLangCode = primaryLangCode
+        self.angle = angle
+    }
+    
     var body: some View {
         let showAnswer = angle >= 90
+        let isShowInRevesed = inReversed || typeTheWord == true
+        let textBack = pronunciation?.isEmpty == false ? "\(pronunciation!)\n\(back)": back
+        
         ZStack {
-            face("Prompt", text: prompt, font: .largeTitle)
-                .opacity(showAnswer ? 0 : 1)
-                .allowsHitTesting(!showAnswer)
-                .accessibilityHidden(showAnswer)
+            face(
+                "Prompt",
+                text: isShowInRevesed ? textBack : front,
+                font: isShowInRevesed ? .title2 : .largeTitle
+            )
+            .opacity(showAnswer ? 0 : 1)
+            .allowsHitTesting(!showAnswer)
+            .accessibilityHidden(showAnswer)
             
-            face("Answer", text: answer, font: .title2)
-                .rotation3DEffect(.degrees(180), axis: (x: 0, y: 1, z: 0))
-                .opacity(showAnswer ? 1 : 0)
-                .allowsHitTesting(showAnswer)
-                .accessibilityHidden(!showAnswer)
+            face(
+                "Answer",
+                text: !isShowInRevesed ? textBack : front,
+                font: !isShowInRevesed ? .title2 : .largeTitle
+            )
+            .rotation3DEffect(
+                .degrees(180),
+                axis: (x: 0, y: 1, z: 0)
+            )
+            .opacity(showAnswer ? 1 : 0)
+            .allowsHitTesting(showAnswer)
+            .accessibilityHidden(!showAnswer)
         }
-        .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
+        .rotation3DEffect(
+            .degrees(angle),
+            axis: (x: 0, y: 1, z: 0),
+            perspective: 0.5
+        )
+        .onChange(of: showAnswer) { _, revealed in
+            if revealed {
+                focusedField = false
+            }
+        }
     }
     
     private func face(
@@ -43,41 +91,49 @@ struct FlashcardView: View, Animatable {
         font: Font
     ) -> some View {
         let isAnswer = title == "Answer"
-
+        
         return  VStack(spacing: 12) {
-            Text(isAnswer ? title : (typeTheWord ? "Type the word" : "Prompt"))
+            Text(isAnswer ? title : (typeTheWord == true ? "Type the word" : "Prompt"))
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
             
-            Text(isAnswer ? answer : prompt)
+            Text(text)
                 .font(font)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             
-            if typeTheWord {
+            if typeTheWord == true {
                 if !isAnswer {
-                    TextField("Input your answer", text: $wordTyped)
-                        .font(.title3)
-                        .multilineTextAlignment(.center)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityLabel("Your answer")
-                        .padding(12)
-                        .frame(maxWidth: 300)
-                        .background(
-                            Color(uiColor: .systemBackground),
-                            in: RoundedRectangle(cornerRadius: 12)
-                        )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 12)
-                                .strokeBorder(.secondary.opacity(0.25))
-                        }
+                    PreferredKeyboardField(
+                        text: $wordTyped,
+                        placeholder: "Input your answer",
+                        langCode: primaryLangCode,
+                        textStyle: .title3,
+                        alignment: .center,
+                        autocapitalization: .none,
+                        autocorrection: .no,
+                        fieldLabel: "Your answer",
+                        isFocused: $focusedField
+                    )
+                    .frame(height: typingFieldHeight)
+                    .frame(maxWidth: 300)
+                    .padding(12)
+                    .background(
+                        Color(uiColor: .systemBackground),
+                        in: RoundedRectangle(cornerRadius: 12)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(.secondary.opacity(0.25))
+                            .allowsHitTesting(false)
+                    }
+                    .onAppear {
+                        focusedField = true
+                    }
                 } else  {
                     answerFeedback
                 }
-
             }
-
         }
         .padding(24)
         .frame(maxWidth: .infinity, minHeight: 220)
@@ -100,9 +156,10 @@ struct FlashcardView: View, Animatable {
     
     private var answerFeedback: some View {
         let entered = wordTyped.trimmingCharacters(in: .whitespacesAndNewlines)
+        let answer = front
         let expected = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches = entered.compare(expected, options: .caseInsensitive) == .orderedSame
-
+        
         return Label(
             entered.isEmpty ? "No answer entered" : (matches ? "Correct" : "Incorrect"),
             systemImage: entered.isEmpty ? "minus.circle" :
@@ -119,9 +176,34 @@ struct FlashcardView: View, Animatable {
     VStack(spacing: 20) {
         FlashcardView(
             typeTheWord: true,
-            prompt: "水",
-            answer: "shuǐ\nwater",
+            front: "水",
+            back: "shuǐ\nwater",
+            primaryLangCode: "zh-Hans",
             angle: isFlipped ? 180 : 0
+        )
+        .animation(.easeInOut(duration: 0.35), value: isFlipped)
+        
+        Button(isFlipped ? "Show prompt" : "Show answer") {
+            isFlipped.toggle()
+        }
+    }
+    .padding()
+}
+
+#Preview("In reversed") {
+    @Previewable @State var isFlipped = false
+    @Previewable @State var wordTyped = ""
+    
+    VStack(spacing: 20) {
+        FlashcardView(
+            front: "水",
+            back: "shuǐ\nwater",
+            inReversed: true,
+            primaryLangCode: "zh-Hans",
+            angle: isFlipped ? 180 : 0,
+//            onFlip: {
+//                isFlipped.toggle()
+//            }
         )
         .animation(.easeInOut(duration: 0.35), value: isFlipped)
         

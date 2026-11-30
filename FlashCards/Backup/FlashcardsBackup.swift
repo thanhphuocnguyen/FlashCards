@@ -24,6 +24,7 @@ struct FlashcardsBackup: Codable {
                         backupID: card.backupID,
                         front: card.front,
                         back: card.back,
+                        pronuncation: card.pronunciation,
                         vocabTypeRawVal: card.vocabTypeRawVal,
                         nextReviewAt: card.nextReviewAt,
                         intervalDays: card.intervalDays
@@ -45,6 +46,7 @@ struct FlashcardsBackup: Codable {
         let backupID: UUID?
         let front: String
         let back: String
+        let pronuncation: String?
         let vocabTypeRawVal: String?
         let nextReviewAt: Date?
         let intervalDays: Int?

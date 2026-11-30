@@ -12,6 +12,7 @@ final class Flashcard {
     var backupID: UUID?
     var front: String
     var back: String
+    var pronunciation: String? = nil
     var vocabTypeRawVal: String? = nil
     
     var vocabType: VocabType? {

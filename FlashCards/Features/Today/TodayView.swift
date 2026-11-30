@@ -15,6 +15,7 @@
         @State private var isShowingReminderMessage = false
         @Query private var cards: [Flashcard]
         
+        
         var body: some View {            
             NavigationStack() {
                 ScrollView {
@@ -138,7 +139,7 @@
                     .accessibilityElement(children: .combine)
                                         
                     NavigationLink {
-                        StudyView(cards: cards)
+                        StudyView(cards: cards, primaryLangCode: nil)
                             .navigationTitle("Review")
                     } label: {
                         Text("Start Review")
