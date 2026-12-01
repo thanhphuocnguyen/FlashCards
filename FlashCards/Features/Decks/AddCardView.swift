@@ -60,7 +60,11 @@ struct AddCardView: View {
     }
     
     private func makeCard(from draft: CardDraft) -> Flashcard {
-        let card = Flashcard(front: draft.trimmedFront, back: draft.trimmedBack)
+        let card = Flashcard(
+            front: draft.trimmedFront,
+            back: draft.trimmedBack,
+            pronunciation: draft.pronunciation
+        )
         card.vocabType = draft.vocabType
         
         return card

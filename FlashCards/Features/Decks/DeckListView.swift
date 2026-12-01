@@ -17,28 +17,31 @@ struct DeckListView: View {
     
     @State private var isShowingNewDeck = false
     @State private var newDeckName = ""
-
+    
     @State private var backupDocument: BackupDocument?
     @State private var isExportingBackup = false
     @State private var isShowingExportError = false
-
+    
     @State private var isImportingBackup = false
     @State private var isShowingImportError = false
     @State private var isShowingImportSuccess = false
     @State private var importedDecks = 0
     @State private var importedCards = 0
-
+    
     @State private var deckToDelete: Deck?
     @State private var isConfirmingDeckDelete = false
+    @State private var isReplaceMode = false
     
     private struct CardContentKey: Hashable {
         let front: String
         let back: String
         let vocabTypeRawVal: String?
+        let pronunciation: String?
         
-        init(front: String, back: String, vocabTypeRawVal: String?) {
+        init(front: String, back: String, pronunciation: String?, vocabTypeRawVal: String?) {
             self.front = front.trimmingCharacters(in: .whitespacesAndNewlines)
             self.back = back.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.pronunciation = pronunciation?.trimmingCharacters(in: .whitespacesAndNewlines)
             self.vocabTypeRawVal = vocabTypeRawVal
         }
     }
@@ -116,24 +119,18 @@ struct DeckListView: View {
             }
         }
         ToolbarItem(placement: .topBarLeading) {
-            Menu("Backup") {
+            Menu("Backup", systemImage: "line.3.horizontal") {
                 Button("Export Backup") {
-                    guard !decks.isEmpty else { return }
-                    do {
-                        try prepareBackupIDs()
-                        let encoder = JSONEncoder()
-                        encoder.outputFormatting = .prettyPrinted
-                        let data = try encoder.encode(FlashcardsBackup(decks: decks))
-                        backupDocument = BackupDocument(data: data)
-                        isExportingBackup = true
-                    } catch {
-                        isShowingExportError = true
-                    }
+                    exportBackup()
                 }
                 
                 Button("Import Backup") {
                     isImportingBackup = true
-                    
+                }
+                
+                Button("Replace From Backup") {
+                    isReplaceMode = true
+                    isImportingBackup = true
                 }
             }
         }
@@ -144,6 +141,20 @@ struct DeckListView: View {
         guard !name.isEmpty else { return }
         
         modelContext.insert(Deck(name: name))
+    }
+    
+    private func exportBackup() {
+        guard !decks.isEmpty else { return }
+        do {
+            try prepareBackupIDs()
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .prettyPrinted
+            let data = try encoder.encode(FlashcardsBackup(decks: decks))
+            backupDocument = BackupDocument(data: data)
+            isExportingBackup = true
+        } catch {
+            isShowingExportError = true
+        }
     }
     
     private func importBackup(from url: URL) throws {
@@ -159,8 +170,40 @@ struct DeckListView: View {
         guard backup.version == 1 || backup.version == 2 else {
             throw CocoaError(.fileReadUnsupportedScheme)
         }
-        
-        try restoreDecks(from: backup)
+        if isReplaceMode {
+            
+        } else {
+            try restoreDecks(from: backup)
+        }
+    }
+    
+    private func replaceDecks(from backup: FlashcardsBackup) throws {
+        try modelContext.save()
+        for snapshot in backup.decks {
+            // handle for new deck
+            // filter cards that weren't added
+            let cards = snapshot.cards.compactMap { savedCard -> Flashcard? in
+                return makeCard(from: savedCard)
+            }
+            
+            // create new deck
+            let deck = Deck(name: snapshot.name, cards: cards)
+            deck.createdAt = snapshot.createdAt
+            deck.backupID = snapshot.backupID ?? deck.backupID
+            deck.primaryLanguageCode = snapshot.primaryLanguageCode
+                        
+            modelContext.insert(deck)
+        }
+
+        do {
+            try modelContext.save()
+            isShowingImportSuccess = true
+//            importedDecks = addedDeckCount
+//            importedCards = addedCardCount
+        } catch {
+            modelContext.rollback()
+            throw error
+        }
     }
     
     private func restoreDecks(from backup: FlashcardsBackup) throws {
@@ -182,6 +225,7 @@ struct DeckListView: View {
                     CardContentKey(
                         front: card.front,
                         back: card.back,
+                        pronunciation: card.pronunciation,
                         vocabTypeRawVal: card.vocabTypeRawVal
                     )
                 })
@@ -195,9 +239,10 @@ struct DeckListView: View {
                     knownContent.insert(CardContentKey(
                         front: savedCard.front,
                         back: savedCard.back,
+                        pronunciation: savedCard.pronunciation,
                         vocabTypeRawVal: savedCard.vocabTypeRawVal
                     ))
-
+                    
                     addedCardCount+=1
                 }
                 
@@ -206,6 +251,7 @@ struct DeckListView: View {
                     let key = CardContentKey(
                         front: savedCard.front,
                         back: savedCard.back,
+                        pronunciation: savedCard.pronunciation,
                         vocabTypeRawVal: savedCard.vocabTypeRawVal
                     )
                     
@@ -214,10 +260,10 @@ struct DeckListView: View {
                     existingDeck.cards.append(makeCard(from: savedCard))
                     addedCardCount += 1
                 }
-
+                
                 continue
             }
-
+            
             // handle for new deck
             var seenCardIDs = Set<UUID>()
             // filter cards that weren't added
@@ -235,7 +281,7 @@ struct DeckListView: View {
             deck.backupID = snapshot.backupID ?? deck.backupID
             deck.primaryLanguageCode = snapshot.primaryLanguageCode
             decksByBackupID[deck.backupID!] = deck
-
+            
             addedDeckCount+=1
             addedCardCount += cards.count
             

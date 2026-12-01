@@ -73,10 +73,11 @@ struct DeckDetailView: View {
                 guard let index = deck.cards.firstIndex(where: { $0.id == card.id }) else {
                     return
                 }
-                
-                deck.cards[index].front = draft.front
-                deck.cards[index].back = draft.back
-                deck.cards[index].vocabType = draft.vocabType
+                let card = deck.cards[index]
+                card.front = draft.front
+                card.back = draft.back
+                card.vocabType = draft.vocabType
+                card.pronunciation = draft.pronunciation
             }
         }
         .toolbar {
@@ -306,7 +307,7 @@ struct DeckDetailView: View {
 private struct DeckDetailPreview: View {
     @State private var deck = Deck(
         name: "Chinese Basics",
-        cards: [Flashcard(front: "学", back: "xué\nto learn, to study")]
+        cards: [Flashcard(front: "学", back: "xué\nto learn, to study", pronunciation: "Hello world")]
     )
     
     var body: some View {
@@ -326,8 +327,8 @@ private struct DeckDetailPreview: View {
     let deck = Deck(
         name: "Chinese Basics",
         cards: [
-            Flashcard(front: "学", back: "xué\nto learn"),
-            Flashcard(front: "水", back: "shuǐ\nwater"),
+            Flashcard(front: "学", back: "xué\nto learn", pronunciation: "xué"),
+            Flashcard(front: "水", back: "shuǐ\nwater", pronunciation: "shuǐ"),
         ])
     container.mainContext.insert(deck)
     

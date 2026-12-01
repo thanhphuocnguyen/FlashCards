@@ -13,13 +13,15 @@ struct FlashcardView: View, Animatable {
     
     @ScaledMetric(relativeTo: .body) private var typingFieldHeight: CGFloat = 44
     
-    let typeTheWord: Bool?
+    let typeTheWord: Bool
     let front: String
     let back: String
     let pronunciation: String?
     let inReversed: Bool
     let primaryLangCode: String?
-    
+    let isFlipped: Bool
+    var onFlip: (() -> Void)?
+    let reduceMotion: Bool
     var angle: Double
     
     var animatableData: Double {
@@ -34,15 +36,22 @@ struct FlashcardView: View, Animatable {
         pronunciation: String? = nil,
         inReversed: Bool = false,
         primaryLangCode: String? = nil,
-        angle: Double = 0
+        angle: Double = 0,
+        isFlipped: Bool = false,
+        onFlip: (() -> Void)? = nil,
+        reduceMotion: Bool = false
     ) {
-        self.typeTheWord = typeTheWord
+        self.typeTheWord = typeTheWord ?? false
         self.front = front
         self.back = back
         self.pronunciation = pronunciation
         self.inReversed = inReversed
         self.primaryLangCode = primaryLangCode
         self.angle = angle
+        self.onFlip = onFlip
+        self.isFlipped = isFlipped
+        self.onFlip = onFlip
+        self.reduceMotion = reduceMotion
     }
     
     var body: some View {
@@ -83,6 +92,22 @@ struct FlashcardView: View, Animatable {
                 focusedField = false
             }
         }
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: 0.32),
+            value: isFlipped
+        )
+        .onTapGesture {
+            guard !typeTheWord || angle >= 90 else {
+                    return
+            }
+            onFlip?()
+        }
+        .transition(
+            reduceMotion ? .identity : .asymmetric(
+                insertion: .move(edge: .trailing),
+                removal: .move(edge: .leading)
+            )
+        )
     }
     
     private func face(
@@ -179,7 +204,11 @@ struct FlashcardView: View, Animatable {
             front: "水",
             back: "shuǐ\nwater",
             primaryLangCode: "zh-Hans",
-            angle: isFlipped ? 180 : 0
+            angle: isFlipped ? 180 : 0,
+            isFlipped: isFlipped,
+            onFlip: {
+                isFlipped.toggle()
+            }
         )
         .animation(.easeInOut(duration: 0.35), value: isFlipped)
         
@@ -201,9 +230,10 @@ struct FlashcardView: View, Animatable {
             inReversed: true,
             primaryLangCode: "zh-Hans",
             angle: isFlipped ? 180 : 0,
-//            onFlip: {
-//                isFlipped.toggle()
-//            }
+            isFlipped: isFlipped,
+            onFlip: {
+                isFlipped.toggle()
+            }
         )
         .animation(.easeInOut(duration: 0.35), value: isFlipped)
         

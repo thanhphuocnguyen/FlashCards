@@ -22,7 +22,6 @@ struct StudyView: View {
     @State private var completeCards = 0
     @State private var retryCount = 0
     @State private var skippedCards = 0
-    @State private var isTypedAnswerCorrected: Bool?
     @State private var isFlipped = false
     
     enum Direction {
@@ -34,7 +33,7 @@ struct StudyView: View {
     let shuffle: Bool
     let typeTheWord: Bool
     let primaryLangCode: String?
-
+    
     enum Mode {
         case review
         case practice
@@ -81,10 +80,16 @@ struct StudyView: View {
             if currentIndex < queue.count {
                 let card = queue[currentIndex]
                 
-                ProgressView(value: Double(currentIndex),
-                             total: Double(queue.count),
+                ProgressView(
+                    value: Double(completeCards),
+                    total: Double(queue.count)
                 )
-                .padding(EdgeInsets(top: 0, leading: 40.0, bottom: 0, trailing: 40.0))
+                .padding(EdgeInsets(
+                    top: 0,
+                    leading: 40.0,
+                    bottom: 0,
+                    trailing: 40.0
+                ))
                 .scaleEffect(x:1, y: 2, anchor: .center)
                 
                 Text("Remaining: \(remainingAttempts)")
@@ -106,30 +111,27 @@ struct StudyView: View {
                     .buttonStyle(.borderedProminent)
                 }
             } else {
+                let isReview = mode == .review
                 if queue.isEmpty {
-                    Text(mode == .review ? "No cards due" : "No cards to practice")
+                    Text(isReview ? "No cards due" : "No cards to practice")
                         .font(.title2)
                 } else {
-                    Text(mode == .review ? "Review complete" : "Practice complete")
+                    Text(isReview ? "Review complete" : "Practice complete")
                         .font(.title2)
                     
                     Text("Cards completed: \(completeCards)")
                     
-                    if mode == .practice {
+                    if !isReview {
                         Text("Cards skipped: \(skippedCards)")
-                    }
-                    
-                    if mode == .review {
+                    }else {
                         Text("Retries requested: \(retryCount)")
                             .foregroundStyle(.secondary)
                     }
                     
-                    Button("Done") {
-                        dismiss()
-                    }
+                    Button("Done") { dismiss() }
                     .buttonStyle(.bordered)
                     
-                    if mode == .practice {
+                    if !isReview {
                         Button("Practice Again") {
                             if shuffle {
                                 queue.shuffle()
@@ -180,6 +182,7 @@ struct StudyView: View {
                     advance()
                 } else {
                     isAnswerVisible = true
+                    isFlipped = true
                 }
             } label: {
                 Text(isAnswerVisible ? "Next Card" : typeTheWord ? "Check Answer" : "Show Answer")
@@ -237,6 +240,7 @@ struct StudyView: View {
     
     private func advance() {
         isAnswerVisible = false
+        isFlipped = false
         completeCards += 1
         currentIndex += 1
     }
@@ -250,28 +254,20 @@ struct StudyView: View {
                 pronunciation: card.pronunciation,
                 inReversed: direction == .backFirst,
                 primaryLangCode: primaryLangCode,
-                angle: isFlipped ? 180 : 0
-            )
-            .animation(
-                reduceMotion ? nil : .easeInOut(duration: 0.32),
-                value: isFlipped
-            )
-            .onTapGesture {
-                if !isAnswerVisible {
-                    return
+                angle: isFlipped ? 180 : 0,
+                isFlipped: isFlipped || isAnswerVisible,
+                onFlip: {
+                    if !isAnswerVisible {
+                        return
+                    }
+                    withAnimation(.easeInOut(duration: 0.35)) {
+                        isFlipped.toggle()
+                    }
                 }
-                withAnimation(.easeInOut(duration: 0.32)) {
-                    isFlipped.toggle()
-                }
-
-            }
+            )
+            
             .id(currentIndex)
-            .transition(
-                reduceMotion ? .identity : .asymmetric(
-                    insertion: .move(edge: .trailing),
-                    removal: .move(edge: .leading)
-                )
-            )
+            
             
         }
         .clipped()
@@ -279,16 +275,6 @@ struct StudyView: View {
             reduceMotion ? nil : .easeInOut(duration: 0.25),
             value: currentIndex
         )
-    }
-    
-    private func checkTypedAnswer(for card: Flashcard) {
-        let entered = typeTheWord.description.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !entered.isEmpty else {
-            return
-        }
-        
-        let expected = card.front.trimmingCharacters(in: .whitespacesAndNewlines)
-        isTypedAnswerCorrected = entered.compare(expected, options: .caseInsensitive) == .orderedSame
     }
 }
 

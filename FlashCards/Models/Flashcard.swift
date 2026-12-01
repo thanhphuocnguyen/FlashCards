@@ -30,10 +30,11 @@ final class Flashcard {
     
     var deck: Deck?
     
-    init(front: String, back: String) {
+    init(front: String, back: String, pronunciation: String? = nil) {
         self.backupID = UUID()
         self.front = front
         self.back = back
+        self.pronunciation = pronunciation
     }
     
     func isDue(at date: Date) -> Bool {
