@@ -198,8 +198,6 @@ struct DeckListView: View {
         do {
             try modelContext.save()
             isShowingImportSuccess = true
-//            importedDecks = addedDeckCount
-//            importedCards = addedCardCount
         } catch {
             modelContext.rollback()
             throw error

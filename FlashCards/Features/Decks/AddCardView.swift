@@ -73,94 +73,134 @@ struct AddCardView: View {
     var body: some View {
         NavigationStack {
             Form {
-                ForEach($drafts) { $draft in
-                    let number = (drafts.firstIndex { $0.id == draft.id } ?? 0) + 1
-                    Section {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Front")
-                                .font(.subheadline.weight(.semibold))
-                            
-                            PreferredKeyboardField(text: $draft.front, placeholder: "e.g. 水", langCode: primaryLangCode)
-                                .frame(minHeight: 44)
-                                .accessibilityLabel("Front")
-                        }
-                        .padding(.vertical, 4)
-                        
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Pronunciation")
-                                .font(.subheadline.weight(.semibold))
-
-                            TextField("Enter Pronunciation", text: $draft.pronunciation)
-                                .accessibilityLabel("Pronunciation")
-                        }
-                        .padding(.vertical, 4)
-                        
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Back")
-                                .font(.subheadline.weight(.semibold))
-                            
-                            ZStack(alignment: .topLeading) {
-                                if draft.back.isEmpty {
-                                    Text("Pinyin, meaning, or notes")
-                                        .foregroundStyle(.tertiary)
-                                        .padding(.top, 8)
-                                        .padding(.leading, 5)
-                                        .allowsHitTesting(false)
-                                        .accessibilityHidden(true)
-                                }
-                                TextEditor(text: $draft.back)
-                                    .scrollContentBackground(.hidden)
-                                    .frame(minHeight: 80)
-                                    .accessibilityLabel("Back")
-                            }
-                        }
-                        .padding(.vertical, 4)
-                        
-                        Picker("Vocabulary type", selection: $draft.vocabType) {
-                            Text("Unspecified").tag(nil as VocabType?)
-                            
-                            ForEach(VocabType.allCases, id: \.self) { type in
-                                Text(type.rawValue.capitalized)
-                                    .tag(Optional(type))
-                            }
-                        }
-                        
-                        if allowMultipleCards && drafts.count > 1 {
-                            Button("Remove Card", role: .destructive) {
-                                let id = draft.id
-                                drafts.removeAll { $0.id == id }
-                            }
-                        }
-                    } header: {
-                        Text(allowMultipleCards ? "Card \(number)" : "Card")
-                    } footer: {
-                        if number == 1 {
-                            Text("Deck · \(deckName)")
-                        }
-                    }
-                }
-                
-                if allowMultipleCards {
-                    Button("Add Another Card", systemImage: "plus") {
-                        drafts.append(CardDraft())
-                    }
-                }
+                formFields
             }
             .navigationTitle(isEditing ? "Edit Card" :"Add Card")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction){
-                    Button("Cancel") {
-                        dismiss()
-                    }
+                toolBarItems
+            }
+        }
+        
+    }
+    
+    @ToolbarContentBuilder
+    private var toolBarItems: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction){
+            Button("Cancel") {
+                dismiss()
+            }
+        }
+        
+        ToolbarItem(placement: .confirmationAction) {
+            Button(allowMultipleCards ? "Save All" : "Save", action: save)
+                .disabled(!canSave)
+        }
+    }
+    
+    @ViewBuilder
+    private func frontInput(for draft: Binding<CardDraft>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Front")
+                .font(.subheadline.weight(.semibold))
+            
+            PreferredKeyboardField(text: draft.front, placeholder: "e.g. 水", langCode: primaryLangCode)
+                .frame(minHeight: 44)
+                .accessibilityLabel("Front")
+        }
+        .padding(.vertical, 4)
+    }
+    
+    @ViewBuilder
+    private func pronunciationInput(for draft: Binding<CardDraft>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Pronunciation")
+                .font(.subheadline.weight(.semibold))
+
+            TextField("Enter Pronunciation", text: draft.pronunciation)
+                .accessibilityLabel("Pronunciation")
+        }
+        .padding(.vertical, 4)
+    }
+    
+    @ViewBuilder
+    private func backInput(for draft: Binding<CardDraft>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Back")
+                .font(.subheadline.weight(.semibold))
+            
+            ZStack(alignment: .topLeading) {
+                if draft.back.wrappedValue.isEmpty {
+                    Text("Pinyin, meaning, or notes")
+                        .foregroundStyle(.tertiary)
+                        .padding(.top, 8)
+                        .padding(.leading, 5)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
+                TextEditor(text: draft.back)
+                    .scrollContentBackground(.hidden)
+                    .frame(minHeight: 80)
+                    .accessibilityLabel("Back")
+            }
+        }
+        .padding(.vertical, 4)
+    }
+    
+    @ViewBuilder
+    private func vocabTypePicker(for draft: Binding<CardDraft>) -> some View {
+        Picker("Vocabulary type", selection: draft.vocabType) {
+            Text("Unspecified").tag(nil as VocabType?)
+            
+            ForEach(VocabType.allCases, id: \.self) { type in
+                Text(type.rawValue.capitalized)
+                    .tag(Optional(type))
+            }
+        }
+    }
+    
+    @ViewBuilder
+    private func removeCardButton(for card: CardDraft) -> some View {
+        if allowMultipleCards && drafts.count > 1 {
+            Button("Remove Card", role: .destructive) {
+                let id = card.id
+                drafts.removeAll { $0.id == id }
+            }
+        }
+    }
+    
+    @ViewBuilder
+    private var addAnotherCardBtn: some View {
+        if allowMultipleCards {
+            Button("Add Another Card", systemImage: "plus") {
+                drafts.append(CardDraft())
+            }
+        }
+    }
+    
+    @ViewBuilder
+    private var formFields: some View {
+        ForEach($drafts) { $draft in
+            let number = (drafts.firstIndex { $0.id == draft.id } ?? 0) + 1
+            Section {
+                frontInput(for: $draft)
                 
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(allowMultipleCards ? "Save All" : "Save", action: save)
-                        .disabled(!canSave)
+                pronunciationInput(for: $draft)
+                
+                backInput(for: $draft)
+                
+                vocabTypePicker(for: $draft)
+                
+                removeCardButton(for: draft)
+            } header: {
+                Text(allowMultipleCards ? "Card \(number)" : "Card")
+            } footer: {
+                if number == 1 {
+                    Text("Deck · \(deckName)")
                 }
             }
         }
         
+        addAnotherCardBtn
     }
 }
 

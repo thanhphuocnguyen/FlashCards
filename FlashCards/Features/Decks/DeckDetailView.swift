@@ -84,19 +84,10 @@ struct DeckDetailView: View {
     private var visibleCards: [Flashcard] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         
-        let sortedCards = deck.cards
-            .enumerated()
-            .sorted { lhs, rhs in
-                let lhsDate = lhs.element.createdAt ?? .distantPast
-                let rhsDate = lhs.element.createdAt ?? .distantPast
-                
-                if lhsDate == rhsDate {
-                    return lhs.offset < rhs.offset
-                }
-                
-                return lhsDate > rhsDate
-            }
-            .map { $0.element }
+        let sortedCards = deck.cards.sorted {
+            ($0.nextReviewAt ?? .distantPast) >
+            ($1.nextReviewAt ?? .distantPast)
+        }
         
         guard !query.isEmpty else { return sortedCards }
         
