@@ -14,6 +14,7 @@ final class Flashcard {
     var back: String
     var pronunciation: String? = nil
     var vocabTypeRawVal: String? = nil
+    var createdAt: Date? = nil
     
     var vocabType: VocabType? {
         get {
@@ -35,6 +36,7 @@ final class Flashcard {
         self.front = front
         self.back = back
         self.pronunciation = pronunciation
+        self.createdAt = .now
     }
     
     func isDue(at date: Date) -> Bool {

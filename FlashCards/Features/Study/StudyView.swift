@@ -82,7 +82,7 @@ struct StudyView: View {
                 
                 ProgressView(
                     value: Double(completeCards),
-                    total: Double(queue.count)
+                    total: Double(queue.count-retryCount)
                 )
                 .padding(EdgeInsets(
                     top: 0,
