@@ -38,6 +38,10 @@ struct DeckDetailView: View {
     @State private var isShowingResetError = false
     @State private var resetErrorMessage = ""
     
+    @State private var isConfirmingDeleteSelected = false
+    @State private var isShowingDeleteError = false
+    @State private var deleteErrorMessage = ""
+    
     private func toggleSelect(for card: Flashcard) {
         let id = card.persistentModelID
         
@@ -121,21 +125,115 @@ struct DeckDetailView: View {
         return Array(visibleCards[startIndex..<endIndex])
     }
     
+    private func deleteSelectedCards() {
+        let cardsToDelete = deck.cards.filter {
+            selectedCardIDs.contains($0.persistentModelID)
+        }
+        
+        guard !cardsToDelete.isEmpty else { return }
+        
+        for card in cardsToDelete {
+            modelContext.delete(card)
+        }
+        
+        do {
+            try modelContext.save()
+            endSelectionMode()
+        } catch {
+            modelContext.rollback()
+            deleteErrorMessage = error.localizedDescription
+            isShowingDeleteError = true
+        }
+    }
+    
+    private func updateCard(_ card: Flashcard, with draft: Flashcard) {
+        guard let index = deck.cards.firstIndex(where: { $0.id == card.id }) else { return }
+        let card = deck.cards[index]
+        card.front = draft.front
+        card.back = draft.back
+        card.vocabType = draft.vocabType
+        card.pronunciation = draft.pronunciation
+    }
+    
+    private func handleImportResult(_ result: Result<URL, Error>) {
+        switch result {
+        case .success(let url):
+            do {
+                try importBackup(from: url)
+            } catch {
+                print("Import failed: \(error)")
+                isShowingImportError = true
+            }
+        case .failure(let error):
+            print("File selection failed: \(error)")
+            isShowingImportError = true
+        }
+    }
+    
+    private func importBackup(from url: URL) throws {
+        guard url.startAccessingSecurityScopedResource() else {
+            throw CocoaError(.fileReadNoPermission)
+        }
+        
+        defer { url.stopAccessingSecurityScopedResource() }
+        
+        let content = try String(contentsOf: url, encoding: .utf8)
+        
+        let rows = content
+            .replacingOccurrences(of: "\u{FEFF}", with: "")
+            .components(separatedBy: .newlines)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        
+        guard rows.count > 1 else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        
+        let cards = rows.dropFirst().compactMap { row -> Flashcard? in
+            let data = row.components(separatedBy: ",")
+            
+            guard data.count == 4 else {
+                return nil
+            }
+            
+            let front = data[0].trimmingCharacters(in: .whitespaces)
+            let back = data[1].trimmingCharacters(in: .whitespaces)
+            let pronunciation = data[2].trimmingCharacters(in: .whitespaces)
+            let vocabType = data[3].trimmingCharacters(in: .whitespaces)
+            
+            guard !front.isEmpty, !back.isEmpty else {
+                return nil
+            }
+            
+            let card = Flashcard(front: front, back: back)
+            card.vocabTypeRawVal = vocabType
+            card.pronunciation = pronunciation
+            return card
+        }
+        
+        deck.cards.append(contentsOf: cards)
+        do {
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            throw error
+        }
+    }
+    
     var body: some View {
         mainContent
             .sheet(item: $cardToEdit) { card in
                 cardEditor(for: card)
+            }
+            .sheet(
+                isPresented: $isAddCardOpen
+            ) {
+                addCardSheet
             }
             .fileImporter(
                 isPresented: $isImportingBackup,
                 allowedContentTypes: [.commaSeparatedText]
             ) { result in
                 handleImportResult(result)
-            }
-            .sheet(
-                isPresented: $isAddCardOpen
-            ) {
-                addCardSheet
             }
             .alert(
                 "Rename Deck",
@@ -159,6 +257,14 @@ struct DeckDetailView: View {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(resetErrorMessage)
+            }
+            .alert(
+                "Unable to Delete Cards",
+                isPresented: $isShowingDeleteError
+            ) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(deleteErrorMessage)
             }
             .onChange(of: searchText) { _, _ in
                 currentPage = 0
@@ -202,9 +308,54 @@ struct DeckDetailView: View {
     }
     
     @ViewBuilder
+    private func cardRow(for card: Flashcard) -> some View {
+        Button {
+            if isSelectingCards {
+                toggleSelect(for: card)
+            } else {
+                cardToEdit = card
+            }
+
+        } label: {
+            HStack(spacing: 12) {
+                if isSelectingCards {
+                    cardCheckbox(for: card)
+                }
+                
+                backText(for: card)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .swipeActions(allowsFullSwipe: false) {
+            Button(role: .destructive) {
+                cardToDelete = card
+                isConfirmingDelete = true
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+        }
+    }
+    
+    @ViewBuilder
     private var cardRows: some View {
         ForEach(paginatedCards) { card in
             cardRow(for: card)
+        }
+        .confirmationDialog(
+            "Delete selected cards?",
+            isPresented: $isConfirmingDeleteSelected,
+            titleVisibility: .visible
+        ) {
+            Button(
+                "Delete \(selectedCardIDs.count) Cards",
+                role: .destructive,
+                action: deleteSelectedCards
+            )
+
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This action cannot be undone.")
         }
     }
     
@@ -230,36 +381,6 @@ struct DeckDetailView: View {
             )
     }
     
-    @ViewBuilder
-    private func cardRow(for card: Flashcard) -> some View {
-        Button {
-            if isSelectingCards {
-                toggleSelect(for: card)
-            } else {
-                cardToEdit = card
-            }
-            
-        } label: {
-            HStack(spacing: 12) {
-                if isSelectingCards {
-                    cardCheckbox(for: card)
-                }
-                
-                backText(for: card)
-                Spacer(minLength: 0)
-            }
-            .contentShape(Rectangle())
-        }
-        .swipeActions(allowsFullSwipe: false) {
-            Button(role: .destructive) {
-                cardToDelete = card
-                isConfirmingDelete = true
-            } label: {
-                Label("Delete", systemImage: "trash")
-            }
-        }
-    }
-    
     @ToolbarContentBuilder
     private var deckToolbar: some ToolbarContent {
         if isSelectingCards {
@@ -277,19 +398,20 @@ struct DeckDetailView: View {
                 .disabled(visibleCards.isEmpty)
             }
             
-            ToolbarItem(placement: .bottomBar) {
-                Button(
-                    "Reset",
-                    systemImage: "arrow.counterclockwise",
-                    action: resetSelectedCards
-                )
+            ToolbarItemGroup(placement: .bottomBar) {
+                Button {
+                    resetSelectedCards()
+                } label: {
+                    Label("Reset", systemImage: "arrow.counterclockwise")
+                }
                 .disabled(selectedCardIDs.isEmpty)
                 
-                Button(
-                    "Remove",
-                    systemImage: "trash"
-                ) {
-                    
+                Spacer()
+                
+                Button(role: .destructive) {
+                    isConfirmingDeleteSelected = true
+                } label: {
+                    Label("Delete", systemImage: "trash")
                 }
                 .disabled(selectedCardIDs.isEmpty)
             }
@@ -302,12 +424,12 @@ struct DeckDetailView: View {
                 Menu {
                     Button(
                         "Select",
-                       systemImage: "checkmark.circle"
+                        systemImage: "checkmark.circle"
                     ) {
                         selectedCardIDs.removeAll()
                         isSelectingCards = true
                     }
-
+                    
                     Button(
                         "Rename Deck",
                         systemImage: "pencil"
@@ -318,7 +440,7 @@ struct DeckDetailView: View {
                     
                     Button(
                         "Import cards",
-                       systemImage: "square.and.arrow.down"
+                        systemImage: "square.and.arrow.down"
                     ) {
                         isImportingBackup = true
                     }
@@ -395,15 +517,6 @@ struct DeckDetailView: View {
             modelContext.delete(card)
             cardToDelete = nil
         }
-    }
-    
-    private func updateCard(_ card: Flashcard, with draft: Flashcard) {
-        guard let index = deck.cards.firstIndex(where: { $0.id == card.id }) else { return }
-        let card = deck.cards[index]
-        card.front = draft.front
-        card.back = draft.back
-        card.vocabType = draft.vocabType
-        card.pronunciation = draft.pronunciation
     }
     
     @ViewBuilder
@@ -503,70 +616,6 @@ struct DeckDetailView: View {
             .disabled(deck.cards.isEmpty)
         }
         
-    }
-    
-    private func handleImportResult(_ result: Result<URL, Error>) {
-        switch result {
-        case .success(let url):
-            do {
-                try importBackup(from: url)
-            } catch {
-                print("Import failed: \(error)")
-                isShowingImportError = true
-            }
-        case .failure(let error):
-            print("File selection failed: \(error)")
-            isShowingImportError = true
-        }
-    }
-    
-    private func importBackup(from url: URL) throws {
-        guard url.startAccessingSecurityScopedResource() else {
-            throw CocoaError(.fileReadNoPermission)
-        }
-        
-        defer { url.stopAccessingSecurityScopedResource() }
-        
-        let content = try String(contentsOf: url, encoding: .utf8)
-        
-        let rows = content
-            .replacingOccurrences(of: "\u{FEFF}", with: "")
-            .components(separatedBy: .newlines)
-            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        
-        guard rows.count > 1 else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        
-        let cards = rows.dropFirst().compactMap { row -> Flashcard? in
-            let data = row.components(separatedBy: ",")
-            
-            guard data.count == 4 else {
-                return nil
-            }
-            
-            let front = data[0].trimmingCharacters(in: .whitespaces)
-            let back = data[1].trimmingCharacters(in: .whitespaces)
-            let pronunciation = data[2].trimmingCharacters(in: .whitespaces)
-            let vocabType = data[3].trimmingCharacters(in: .whitespaces)
-            
-            guard !front.isEmpty, !back.isEmpty else {
-                return nil
-            }
-            
-            let card = Flashcard(front: front, back: back)
-            card.vocabTypeRawVal = vocabType
-            card.pronunciation = pronunciation
-            return card
-        }
-        
-        deck.cards.append(contentsOf: cards)
-        do {
-            try modelContext.save()
-        } catch {
-            modelContext.rollback()
-            throw error
-        }
     }
 }
 
