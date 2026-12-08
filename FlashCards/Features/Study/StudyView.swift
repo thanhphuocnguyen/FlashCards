@@ -245,6 +245,7 @@ struct StudyView: View {
         currentIndex += 1
     }
     
+    @ViewBuilder
     private func studyCard(for card: Flashcard) -> some View {
         ZStack {
             FlashcardView(

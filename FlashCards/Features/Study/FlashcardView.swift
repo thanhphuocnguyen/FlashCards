@@ -57,13 +57,13 @@ struct FlashcardView: View, Animatable {
     var body: some View {
         let showAnswer = angle >= 90
         let isShowInRevesed = inReversed || typeTheWord == true
-        let textBack = pronunciation?.isEmpty == false ? "\(pronunciation!)\n\(back)": back
         
         ZStack {
             face(
                 "Prompt",
-                text: isShowInRevesed ? textBack : front,
-                font: isShowInRevesed ? .title2 : .largeTitle
+                text: isShowInRevesed ? back : front,
+                font: isShowInRevesed ? .title2 : .largeTitle,
+                subtext: pronunciation
             )
             .opacity(showAnswer ? 0 : 1)
             .allowsHitTesting(!showAnswer)
@@ -71,8 +71,9 @@ struct FlashcardView: View, Animatable {
             
             face(
                 "Answer",
-                text: !isShowInRevesed ? textBack : front,
-                font: !isShowInRevesed ? .title2 : .largeTitle
+                text: !isShowInRevesed ? back : front,
+                font: !isShowInRevesed ? .title2 : .largeTitle,
+                subtext: nil
             )
             .rotation3DEffect(
                 .degrees(180),
@@ -98,7 +99,7 @@ struct FlashcardView: View, Animatable {
         )
         .onTapGesture {
             guard !typeTheWord || angle >= 90 else {
-                    return
+                return
             }
             onFlip?()
         }
@@ -113,7 +114,8 @@ struct FlashcardView: View, Animatable {
     private func face(
         _ title: String,
         text: String,
-        font: Font
+        font: Font,
+        subtext: String?
     ) -> some View {
         let isAnswer = title == "Answer"
         
@@ -126,6 +128,13 @@ struct FlashcardView: View, Animatable {
                 .font(font)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+            
+            if let subtext, !subtext.isEmpty {
+                Text(subtext)
+                    .font(.body)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             
             if typeTheWord == true {
                 if !isAnswer {
@@ -194,8 +203,32 @@ struct FlashcardView: View, Animatable {
         .foregroundStyle(matches && !entered.isEmpty ? Color.green : Color.secondary)
     }
 }
-
 #Preview {
+    @Previewable @State var isFlipped = false
+    @Previewable @State var wordTyped = ""
+    VStack(spacing: 20) {
+        FlashcardView(
+            typeTheWord: false,
+            front: "水",
+            back: "shuǐ\nwater",
+            pronunciation: "Hello",
+            primaryLangCode: "zh-Hans",
+            angle: isFlipped ? 180 : 0,
+            isFlipped: isFlipped,
+            onFlip: {
+                isFlipped.toggle()
+            }
+        )
+        .animation(.easeInOut(duration: 0.35), value: isFlipped)
+        
+        Button(isFlipped ? "Show prompt" : "Show answer") {
+            isFlipped.toggle()
+        }
+    }
+    .padding()
+}
+
+#Preview("Type the word") {
     @Previewable @State var isFlipped = false
     @Previewable @State var wordTyped = ""
     VStack(spacing: 20) {
@@ -203,6 +236,7 @@ struct FlashcardView: View, Animatable {
             typeTheWord: true,
             front: "水",
             back: "shuǐ\nwater",
+            pronunciation: "Hello",
             primaryLangCode: "zh-Hans",
             angle: isFlipped ? 180 : 0,
             isFlipped: isFlipped,

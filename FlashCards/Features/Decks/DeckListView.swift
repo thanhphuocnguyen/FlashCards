@@ -47,107 +47,84 @@ struct DeckListView: View {
     }
     
     private func replaceDecks(from backup: FlashcardsBackup) throws {
-        // Save pending changes before starting replacement.
         try modelContext.save()
-        
-        let existingDecks = decks
-        
-        // Index existing decks by backup ID.
+
         var decksByBackupID: [UUID: Deck] = [:]
-        
-        for deck in existingDecks {
+
+        for deck in decks {
             guard let id = deck.backupID else { continue }
             decksByBackupID[id] = deck
         }
-        
-        // Prevent duplicate deck IDs in the backup from
-        // accidentally replacing the same deck multiple times.
+
         var seenDeckIDs = Set<UUID>()
-        
-        var retainedDeckIDs = Set<PersistentIdentifier>()
         var restoredDeckCount = 0
         var restoredCardCount = 0
-        
+
         for snapshot in backup.decks {
             if let id = snapshot.backupID {
                 guard seenDeckIDs.insert(id).inserted else {
                     throw CocoaError(.fileReadCorruptFile)
                 }
             }
-            
+
             let targetDeck: Deck
-            
-            // 1. Reuse existing deck when backup ID matches.
+
             if let id = snapshot.backupID,
                let existingDeck = decksByBackupID[id] {
-                
+
+                // Replace existing deck metadata.
                 targetDeck = existingDeck
-                
-                // Replace deck metadata.
                 targetDeck.name = snapshot.name
                 targetDeck.createdAt = snapshot.createdAt
                 targetDeck.primaryLanguageCode = snapshot.primaryLanguageCode
-                
-                // Delete existing cards.
+
+                // Replace its cards.
                 let oldCards = targetDeck.cards
-                
+
                 for card in oldCards {
                     modelContext.delete(card)
                 }
-                
+
                 targetDeck.cards.removeAll()
-                
+
             } else {
-                // 2. Create a new deck.
+                // Create a new deck.
                 targetDeck = Deck(name: snapshot.name)
-                
                 targetDeck.createdAt = snapshot.createdAt
                 targetDeck.backupID = snapshot.backupID ?? targetDeck.backupID
                 targetDeck.primaryLanguageCode = snapshot.primaryLanguageCode
-                
+
                 modelContext.insert(targetDeck)
             }
-            
-            retainedDeckIDs.insert(targetDeck.persistentModelID)
-            
-            // 3. Restore cards from backup.
+
+            // Restore cards.
             var seenCardIDs = Set<UUID>()
-            
+
             for cardSnapshot in snapshot.cards {
                 if let id = cardSnapshot.backupID {
-                    // Ignore duplicated card IDs in this deck.
                     guard seenCardIDs.insert(id).inserted else {
                         continue
                     }
                 }
-                
+
                 let card = makeCard(from: cardSnapshot)
                 targetDeck.cards.append(card)
-                
+
                 restoredCardCount += 1
             }
-            
+
             restoredDeckCount += 1
         }
-        
-        // 4. Remove local decks that aren't in the backup.
-        for deck in existingDecks {
-            guard !retainedDeckIDs.contains(deck.persistentModelID) else {
-                continue
-            }
-            
-            modelContext.delete(deck)
-        }
-        
-        // 5. Commit replacement.
+
+        // Do NOT delete local decks that aren't in the backup.
+
         do {
             try modelContext.save()
-            
+
             importedDecks = restoredDeckCount
             importedCards = restoredCardCount
-            
             isShowingImportSuccess = true
-            
+
         } catch {
             modelContext.rollback()
             throw error
