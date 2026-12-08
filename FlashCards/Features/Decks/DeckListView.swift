@@ -46,158 +46,108 @@ struct DeckListView: View {
         }
     }
     
-    var body: some View {
-        NavigationStack {
-            List(decks) { deck in
-                DeckRow(deck: deck) {
-                    deckToDelete = deck
-                    isConfirmingDeckDelete = true
-                }
-            }
-            .navigationTitle("Decks")
-            .toolbar {
-                deckToolbar
-            }
-            .alert("New Deck", isPresented: $isShowingNewDeck) {
-                TextField("Deck Name", text: $newDeckName)
-                Button("Cancel", role: .cancel) {}
-                Button("Create") {
-                    createDeck()
-                }
-            }
-            
-            .fileExporter(
-                isPresented: $isExportingBackup,
-                document: backupDocument,
-                contentType: .json,
-                defaultFilename: "FlashCards-Backup"
-            ) { result in
-                if case .failure = result {
-                    isShowingExportError = true
-                }
-            }
-            .alert("Couldn't export backup", isPresented: $isShowingExportError) {
-                Button("OK", role: .cancel) {}
-            }
-            .fileImporter(
-                isPresented: $isImportingBackup,
-                allowedContentTypes: [.json]
-            ) { result in
-                do {
-                    try importBackup(from: result.get())
-                } catch {
-                    isShowingImportError = true
-                }
-            }
-            .alert("Couldn't import backup", isPresented: $isShowingImportError) {
-                Button("OK", role: .cancel) {}
-            }
-            .alert("Imported \(importedDecks) decks and \(importedCards) cards", isPresented: $isShowingImportSuccess) {
-                Button("OK", role: .cancel) {}
-                
-            }
-            .alert("Delete this deck?", isPresented: $isConfirmingDeckDelete, presenting: deckToDelete) { deck in
-                Button("Cancel", role: .cancel) {
-                    deckToDelete = nil
-                }
-                Button("Delete Deck", role: .destructive) {
-                    modelContext.delete(deck)
-                    deckToDelete = nil
-                }
-            } message: { deck in
-                Text("“\(deck.name)” and all \(deck.cards.count) of its cards will be deleted.")
-            }
-        }
-    }
-    
-    @ToolbarContentBuilder
-    private var deckToolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Button("New Deck", systemImage: "plus") {
-                newDeckName = ""
-                isShowingNewDeck = true
-            }
-        }
-        ToolbarItem(placement: .topBarLeading) {
-            Menu("Backup", systemImage: "line.3.horizontal") {
-                Button("Export Backup") {
-                    exportBackup()
-                }
-                
-                Button("Import Backup") {
-                    isImportingBackup = true
-                }
-                
-                Button("Replace From Backup") {
-                    isReplaceMode = true
-                    isImportingBackup = true
-                }
-            }
-        }
-    }
-    
-    private func createDeck() {
-        let name = newDeckName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
-        
-        modelContext.insert(Deck(name: name))
-    }
-    
-    private func exportBackup() {
-        guard !decks.isEmpty else { return }
-        do {
-            try prepareBackupIDs()
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = .prettyPrinted
-            let data = try encoder.encode(FlashcardsBackup(decks: decks))
-            backupDocument = BackupDocument(data: data)
-            isExportingBackup = true
-        } catch {
-            isShowingExportError = true
-        }
-    }
-    
-    private func importBackup(from url: URL) throws {
-        guard url.startAccessingSecurityScopedResource() else {
-            throw CocoaError(.fileReadNoPermission)
-        }
-        
-        defer { url.stopAccessingSecurityScopedResource() }
-        
-        let data = try Data(contentsOf: url)
-        let backup = try JSONDecoder().decode(FlashcardsBackup.self, from: data)
-        
-        guard backup.version == 1 || backup.version == 2 else {
-            throw CocoaError(.fileReadUnsupportedScheme)
-        }
-        if isReplaceMode {
-            
-        } else {
-            try restoreDecks(from: backup)
-        }
-    }
-    
     private func replaceDecks(from backup: FlashcardsBackup) throws {
+        // Save pending changes before starting replacement.
         try modelContext.save()
+        
+        let existingDecks = decks
+        
+        // Index existing decks by backup ID.
+        var decksByBackupID: [UUID: Deck] = [:]
+        
+        for deck in existingDecks {
+            guard let id = deck.backupID else { continue }
+            decksByBackupID[id] = deck
+        }
+        
+        // Prevent duplicate deck IDs in the backup from
+        // accidentally replacing the same deck multiple times.
+        var seenDeckIDs = Set<UUID>()
+        
+        var retainedDeckIDs = Set<PersistentIdentifier>()
+        var restoredDeckCount = 0
+        var restoredCardCount = 0
+        
         for snapshot in backup.decks {
-            // handle for new deck
-            // filter cards that weren't added
-            let cards = snapshot.cards.compactMap { savedCard -> Flashcard? in
-                return makeCard(from: savedCard)
+            if let id = snapshot.backupID {
+                guard seenDeckIDs.insert(id).inserted else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
             }
             
-            // create new deck
-            let deck = Deck(name: snapshot.name, cards: cards)
-            deck.createdAt = snapshot.createdAt
-            deck.backupID = snapshot.backupID ?? deck.backupID
-            deck.primaryLanguageCode = snapshot.primaryLanguageCode
-                        
-            modelContext.insert(deck)
+            let targetDeck: Deck
+            
+            // 1. Reuse existing deck when backup ID matches.
+            if let id = snapshot.backupID,
+               let existingDeck = decksByBackupID[id] {
+                
+                targetDeck = existingDeck
+                
+                // Replace deck metadata.
+                targetDeck.name = snapshot.name
+                targetDeck.createdAt = snapshot.createdAt
+                targetDeck.primaryLanguageCode = snapshot.primaryLanguageCode
+                
+                // Delete existing cards.
+                let oldCards = targetDeck.cards
+                
+                for card in oldCards {
+                    modelContext.delete(card)
+                }
+                
+                targetDeck.cards.removeAll()
+                
+            } else {
+                // 2. Create a new deck.
+                targetDeck = Deck(name: snapshot.name)
+                
+                targetDeck.createdAt = snapshot.createdAt
+                targetDeck.backupID = snapshot.backupID ?? targetDeck.backupID
+                targetDeck.primaryLanguageCode = snapshot.primaryLanguageCode
+                
+                modelContext.insert(targetDeck)
+            }
+            
+            retainedDeckIDs.insert(targetDeck.persistentModelID)
+            
+            // 3. Restore cards from backup.
+            var seenCardIDs = Set<UUID>()
+            
+            for cardSnapshot in snapshot.cards {
+                if let id = cardSnapshot.backupID {
+                    // Ignore duplicated card IDs in this deck.
+                    guard seenCardIDs.insert(id).inserted else {
+                        continue
+                    }
+                }
+                
+                let card = makeCard(from: cardSnapshot)
+                targetDeck.cards.append(card)
+                
+                restoredCardCount += 1
+            }
+            
+            restoredDeckCount += 1
         }
-
+        
+        // 4. Remove local decks that aren't in the backup.
+        for deck in existingDecks {
+            guard !retainedDeckIDs.contains(deck.persistentModelID) else {
+                continue
+            }
+            
+            modelContext.delete(deck)
+        }
+        
+        // 5. Commit replacement.
         do {
             try modelContext.save()
+            
+            importedDecks = restoredDeckCount
+            importedCards = restoredCardCount
+            
             isShowingImportSuccess = true
+            
         } catch {
             modelContext.rollback()
             throw error
@@ -313,12 +263,169 @@ struct DeckListView: View {
     }
     
     private func makeCard(from snapshot: FlashcardsBackup.CardSnapshot) -> Flashcard {
-        let card = Flashcard(front: snapshot.front, back: snapshot.back)
+        let card = Flashcard(
+            front: snapshot.front,
+            back: snapshot.back,
+            pronunciation: snapshot.pronunciation
+        )
+
         card.backupID = snapshot.backupID ?? card.backupID
+        card.vocabTypeRawVal = snapshot.vocabTypeRawVal
+        
         card.nextReviewAt = snapshot.nextReviewAt
         card.intervalDays = snapshot.intervalDays
-        card.vocabTypeRawVal = snapshot.vocabTypeRawVal
+        
+        card.createdAt = snapshot.createdAt ?? card.createdAt
         return card
+    }
+    
+    private func createDeck() {
+        let name = newDeckName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        
+        modelContext.insert(Deck(name: name))
+    }
+    
+    private func exportBackup() {
+        guard !decks.isEmpty else { return }
+        do {
+            try prepareBackupIDs()
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .prettyPrinted
+            let data = try encoder.encode(FlashcardsBackup(decks: decks))
+            backupDocument = BackupDocument(data: data)
+            isExportingBackup = true
+        } catch {
+            isShowingExportError = true
+        }
+    }
+    
+    private func importBackup(from url: URL) throws {
+        guard url.startAccessingSecurityScopedResource() else {
+            throw CocoaError(.fileReadNoPermission)
+        }
+        
+        defer { url.stopAccessingSecurityScopedResource() }
+        
+        let data = try Data(contentsOf: url)
+        let backup = try JSONDecoder().decode(FlashcardsBackup.self, from: data)
+        
+        guard backup.version == 1 || backup.version == 2 else {
+            throw CocoaError(.fileReadUnsupportedScheme)
+        }
+
+        if isReplaceMode {
+            try replaceDecks(from: backup)
+        } else {
+            try restoreDecks(from: backup)
+        }
+    }
+    
+    var body: some View {
+        NavigationStack {
+            List(decks) { deck in
+                DeckRow(deck: deck) {
+                    deckToDelete = deck
+                    isConfirmingDeckDelete = true
+                }
+            }
+            .navigationTitle("Decks")
+            .toolbar {
+                deckToolbar
+            }
+            .alert(
+                "New Deck",
+                isPresented: $isShowingNewDeck
+            ) {
+                TextField("Deck Name", text: $newDeckName)
+                Button("Cancel", role: .cancel) {}
+                Button("Create") {
+                    createDeck()
+                }
+            }
+            
+            .fileExporter(
+                isPresented: $isExportingBackup,
+                document: backupDocument,
+                contentType: .json,
+                defaultFilename: "FlashCards-Backup"
+            ) { result in
+                if case .failure = result {
+                    isShowingExportError = true
+                }
+            }
+            .alert(
+                "Couldn't export backup",
+                isPresented: $isShowingExportError
+            ) {
+                Button("OK", role: .cancel) {}
+            }
+            .fileImporter(
+                isPresented: $isImportingBackup,
+                allowedContentTypes: [.json]
+            ) { result in
+                do {
+                    try importBackup(from: result.get())
+                } catch {
+                    isShowingImportError = true
+                    isReplaceMode = false
+                }
+            }
+            .alert(
+                "Couldn't import backup",
+                isPresented: $isShowingImportError
+            ) {
+                Button("OK", role: .cancel) {}
+            }
+            .alert(
+                "Imported \(importedDecks) decks and \(importedCards) cards",
+                isPresented: $isShowingImportSuccess
+            ) {
+                Button("OK", role: .cancel) {}
+            }
+            .alert(
+                "Delete this deck?",
+                isPresented: $isConfirmingDeckDelete,
+                presenting: deckToDelete
+            ) { deck in
+                Button("Cancel", role: .cancel) {
+                    deckToDelete = nil
+                }
+                Button("Delete Deck", role: .destructive) {
+                    modelContext.delete(deck)
+                    deckToDelete = nil
+                }
+            } message: { deck in
+                Text("“\(deck.name)” and all \(deck.cards.count) of its cards will be deleted.")
+            }
+        }
+    }
+    
+    @ToolbarContentBuilder
+    private var deckToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("New Deck", systemImage: "plus") {
+                newDeckName = ""
+                isShowingNewDeck = true
+            }
+        }
+        ToolbarItem(placement: .topBarLeading) {
+            Menu("Backup", systemImage: "line.3.horizontal") {
+                Button("Export Backup") {
+                    exportBackup()
+                }
+                
+                Button("Import Backup") {
+                    isImportingBackup = true
+                    isReplaceMode = false
+                }
+                
+                Button("Replace From Backup") {
+                    isReplaceMode = true
+                    isImportingBackup = true
+                }
+            }
+        }
     }
 }
 

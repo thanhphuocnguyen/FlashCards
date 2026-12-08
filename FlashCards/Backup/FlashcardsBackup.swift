@@ -27,7 +27,8 @@ struct FlashcardsBackup: Codable {
                         pronunciation: card.pronunciation,
                         vocabTypeRawVal: card.vocabTypeRawVal,
                         nextReviewAt: card.nextReviewAt,
-                        intervalDays: card.intervalDays
+                        intervalDays: card.intervalDays,
+                        createdAt: card.createdAt
                     )
                 }
             )
@@ -50,5 +51,6 @@ struct FlashcardsBackup: Codable {
         let vocabTypeRawVal: String?
         let nextReviewAt: Date?
         let intervalDays: Int?
+        let createdAt: Date?
     }
 }
